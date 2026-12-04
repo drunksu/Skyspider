@@ -37,7 +37,7 @@
 
 | 参数 | 初值 | 含义 |
 |---|---|---|
-| radius / height / handHeight | 0.5 / 1.8 / 1.5 m | 胶囊体半径、总高、手部高度 |
+| radius / height / handHeight | 0.5 / 1.8 / 1.5 m | 胶囊体半径、总高（只用于角色模型与相机）、手部高度 |
 | stepUp | 0.7 m | 脚离楼顶不足此值时直接跨上楼顶 |
 | gravity | 26 m/s² | 重力 |
 | maxSpeed | 60 m/s | 速度上限 |
@@ -71,7 +71,7 @@
 
 丝线只能拉不能推。
 
-- **出丝**：丝长 `L = |hand − anchor|`，夹在 [ropeMinLen, ropeMaxLen] 内。
+- **出丝**：按住左键且当前没有丝时，每帧用当前挂点尝试出丝；没有挂点就保持无丝。丝长 `L = |hand − anchor|`，夹在 [ropeMinLen, ropeMaxLen] 内。
 - **自动收丝**（保证不砸地）：目标 `Ltarget = max(ropeMinLen, anchor.y − (clearance + handHeight))`。`L > Ltarget` 时按自动收丝速率缩短。自动收丝只改位置，不注入速度。
 - **手动收丝**：`L = max(ropeMinLen, L − reelSpeed × dt)`；期间不做自动收丝。
 - **摆荡加力**：丝线绷紧（`dist ≥ L − 0.01`）且有方向输入时，`v += tangent(dir) × swingAccel × dt`，`tangent(dir)` 是 `dir` 去掉径向分量后的单位向量。
@@ -85,16 +85,32 @@
 
 每帧调用一次 `findAnchor(world, hand, aim, vel)`，`aim` 是相机视线方向（单位向量）。返回 `{ point, kind, id }`，`kind` 取 `aim`、`edge`、`sky`；找不到返回 `null`。HUD 在挂点的屏幕投影处画一个标记，已挂着丝时不显示。
 
+参数（也在 `config.js` 里）：
+
+| 参数 | 初值 | 含义 |
+|---|---|---|
+| aimRange | 140 m | 准星直射的最大距离 |
+| searchRadius | 120 m | 楼顶边缘辅助的搜索半径 |
+| minRise | 4 m | 挂点至少高出手部多少 |
+| minAnchorY | 9 m | 楼顶边缘候选的最低楼高 |
+| minDist / maxDist | 10 m / 130 m | 楼顶边缘候选的距离范围 |
+| coneHalfAngle | 50° | 候选与视线水平方向的最大夹角 |
+| prefDistMin / prefDistMax | 25 m / 80 m | 距离惩罚为零的区间 |
+| prefRiseMin / prefRiseMax | 12 m / 60 m | 高度惩罚为零的区间 |
+| skyAhead / skyUp | 28 m / 42 m | 空中挂点相对手部的前方距离与高度 |
+| skyMinClear | 20 m | 空中挂点抬高后，`point.y − (clearance + handHeight)` 的下限 |
+| skyMaxRaise | 60 m | 空中挂点最多再抬高多少 |
+
 1. **准星直射（aim）**：从 `hand` 沿 `aim` 以 2 m 步进到 140 m，命中的第一栋楼取二分细化后的表面点。要求 `point.y − hand.y ≥ 4 m` 且距离 ≥ 10 m。
 2. **楼顶边缘辅助（edge）**：取半径 120 m 内的楼，对每栋 `h ≥ 9 m` 的楼的每个轮廓顶点 `(x, h, z)` 算候选。
-   - 条件：高出手 ≥ 4 m；距离在 10–130 m；与 `aim` 的水平夹角 ≤ 50°（正上方的候选只在视线朝上时保留）。
+   - 条件：高出手 ≥ 4 m；距离在 10–130 m；与 `aim` 的水平夹角 ≤ 50°。水平距离不足 2 m（几乎正上方）的候选只在 `aim.y > 0.3` 时保留。
    - 打分（越小越好）：`夹角 / 50° + 0.5 × 距离惩罚 + 0.5 × 高度惩罚`。
      - 距离惩罚：25–80 m 为 0；不足 25 m 时 `(25 − d) / 25`；超过 80 m 时 `(d − 80) / (130 − 80)`。
      - 高度惩罚：高出 12–60 m 为 0；不足 12 m 时 `(12 − r) / 12`；超过 60 m 时 `(r − 60) / (100 − 60)`，封顶 1。
      - 水平速度 > 8 m/s 且候选在运动方向后方：加 0.5。
    - 按分数排序，对前 8 个用 `segmentClear` 检查中间没有楼挡住，取第一个通的。
 3. **空中兜底（sky）**：前两步都没有时使用。
-   - `f`：视线水平方向；水平速度 > 5 m/s 时取视线水平方向与速度水平方向的平均并归一化。
+   - `f`：视线水平方向；水平速度 > 5 m/s 时取视线水平方向与速度水平方向的平均并归一化，两者相反时取视线方向。
    - `point = hand + f × 28 m + up × 42 m`。
    - 若 `point.y − (clearance + handHeight) < 20 m`，抬高 `point.y` 直到满足，最多再抬 60 m。
 
@@ -115,7 +131,7 @@
 - **上顶**：脚底在 `[h − stepUp, h]` 内，且圆心在轮廓内或离边界 ≤ radius。
   - 圆心在轮廓内：`pos.y = h`，`vy = max(vy, 0)`，`grounded = true`。
   - 圆心在轮廓外：把圆心从最近点朝该楼轮廓重心方向推入 0.15 m，`pos.y = h`，`vy = 0`，`grounded = true`（跨上楼顶）。
-- **撞墙**：脚底低于 `h − stepUp`，且圆心在轮廓内或离边界 < radius。沿最近点的外法线把圆心推到边界外 radius 处，去掉指向墙内的水平速度分量，保留贴墙滑动。
+- **撞墙**：脚底低于 `h − stepUp`，且圆心在轮廓内或离边界 < radius。推出方向 `n`：圆心在轮廓外时取“最近点 → 圆心”，圆心在轮廓内时取“圆心 → 最近点”；把圆心移到最近点沿 `n` 外 radius 处。去掉速度在 `n` 上的负分量（`v −= min(0, v · n) × n`），保留贴墙滑动。
 - **地面**：`pos.y ≤ 0` 时 `pos.y = 0`，`vy = max(vy, 0)`，`grounded = true`。
 
 `grounded` 每步重新计算：有支撑为真，否则为假。
@@ -153,7 +169,7 @@
 
 ### 7.3 界面
 
-- 左上：速度（km/h）、离地高度（m）。
+- 左上：速度（km/h）、脚底高度（m）。
 - 底部：操作提示。
 - 屏幕中央：准星；挂点标记为空心圆。
 - 开始遮罩：“点击画面开始”，点击后锁定鼠标并隐藏。
@@ -185,7 +201,6 @@ tests/
 tools/
   shoot.py                  查看器截图（改指向 viewer.html）
   swing_bot.mjs             机器人路线与指标
-  swing_shots.py            游戏脚本化截图
 ```
 
 - 纯逻辑模块（`config`、`math`、`collision`、`anchor`、`physics`）不依赖 Three.js 和 DOM，只用数组与普通对象，可在 Node 里直接测试。
