@@ -10,9 +10,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = 'file://' + os.path.join(ROOT, 'dist', 'index.html')
 OUT = os.path.join(ROOT, 'screenshots')
 SHOTS = [
-    ('lujiazui', (-250, 140, 250), (1700, 320, -150)),
+    ('lujiazui', (480, 150, 150), (1700, 330, -80)),
     ('aerial', (2500, 2200, 3500), (300, 0, 0)),
-    ('street', (-900, 60, 500), (-300, 80, 100)),
+    ('bund', (1150, 30, 250), (450, 120, -200)),
 ]
 
 

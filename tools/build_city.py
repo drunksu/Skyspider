@@ -26,20 +26,59 @@ def estimate_height(b):
     return 9.0 + min(area, 2000.0) / 2000.0 * 21.0, 'area'
 
 
+def neighbour_boost(buildings, radius=300.0, factor=0.5, cap=120.0):
+    """300 m 内有带高度标签的楼时，取其平均高度的 factor 倍作为下限（不超过 cap）。
+
+    返回与输入等长的列表；被提升的楼会带上 'h' 字段。
+    """
+    grid = {}
+    for b in buildings:
+        if b.get('h') is None and b.get('lv') is None:
+            continue
+        h = b['h'] if b.get('h') is not None else b['lv'] * 3.5
+        n = len(b['r']) // 2
+        cx = sum(b['r'][0::2]) / n
+        cy = sum(b['r'][1::2]) / n
+        grid.setdefault((int(cx // radius), int(cy // radius)), []).append(h)
+    out = []
+    for b in buildings:
+        if b.get('h') is not None or b.get('lv') is not None:
+            out.append(b)
+            continue
+        n = len(b['r']) // 2
+        gx = int(sum(b['r'][0::2]) / n // radius)
+        gy = int(sum(b['r'][1::2]) / n // radius)
+        near = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                near.extend(grid.get((gx + dx, gy + dy), []))
+        base, _ = estimate_height(b)
+        if len(near) >= 2:
+            base = max(base, min(sum(near) / len(near) * factor, cap))
+            out.append(dict(b, h=base))
+        else:
+            out.append(b)
+    return out
+
+
 def build_city():
     with open(SRC_B, encoding='utf-8') as f:
         src = json.load(f)
     with open(SRC_W, encoding='utf-8') as f:
         wsrc = json.load(f)
     buildings = []
-    sources = {'height': 0, 'levels': 0, 'area': 0}
+    sources = {'height': 0, 'levels': 0, 'area': 0, 'boosted': 0}
     xs, ys = [], []
-    for b in src['buildings']:
-        h, s = estimate_height(b)
+    originals = src['buildings']
+    for orig, b in zip(originals, neighbour_boost(originals)):
+        h, s = estimate_height(orig)
+        if s == 'area' and b.get('h') is not None:
+            h = b['h']
+            s = 'boosted'
         sources[s] += 1
-        buildings.append([round(h, 1)] + b['r'])
-        xs.extend(b['r'][0::2])
-        ys.extend(b['r'][1::2])
+        buildings.append([round(h, 1)] + orig['r'])
+        xs.extend(orig['r'][0::2])
+        ys.extend(orig['r'][1::2])
     water = []
     for a in wsrc['areas']:
         outer = [r['r'] for r in a['rings'] if r['kind'] == 'outer']
