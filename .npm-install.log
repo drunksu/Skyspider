@@ -1,0 +1,44 @@
+npm http cache https://registry.npmjs.org/@esbuild%2faix-ppc64 56ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fandroid-arm 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fandroid-arm64 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fandroid-x64 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fdarwin-arm64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fdarwin-x64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2ffreebsd-arm64 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2ffreebsd-x64 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-arm 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-arm64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-ia32 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-loong64 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-mips64el 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-ppc64 40ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-riscv64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-s390x 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2flinux-x64 53ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fnetbsd-arm64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fnetbsd-x64 43ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fopenbsd-arm64 41ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fopenbsd-x64 39ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fopenharmony-arm64 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fsunos-x64 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fwin32-arm64 38ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fwin32-ia32 37ms (cache hit)
+npm http cache https://registry.npmjs.org/@esbuild%2fwin32-x64 41ms (cache hit)
+npm http cache @esbuild/linux-x64@https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz 0ms (cache hit)
+npm http fetch GET 200 https://registry.npmjs.org/esbuild 4516ms (cache miss)
+npm http cache https://registry.npmjs.org/esbuild/-/esbuild-0.25.12.tgz 42ms (cache hit)
+npm http fetch GET 200 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz 14087ms (cache miss)
+npm warn cleanup Failed to remove some directories [
+npm warn cleanup   [
+npm warn cleanup     '/run/csi/mount-root/nas/eab0d61a99b6696edb3d2aff87b585e8/shanghai-swing/node_modules/@esbuild/.linux-x64-1tLKEg15',
+npm warn cleanup     [Error: ENOTEMPTY: directory not empty, rmdir '/run/csi/mount-root/nas/eab0d61a99b6696edb3d2aff87b585e8/shanghai-swing/node_modules/@esbuild/.linux-x64-1tLKEg15/bin'] {
+npm warn cleanup       errno: -39,
+npm warn cleanup       code: 'ENOTEMPTY',
+npm warn cleanup       syscall: 'rmdir',
+npm warn cleanup       path: '/run/csi/mount-root/nas/eab0d61a99b6696edb3d2aff87b585e8/shanghai-swing/node_modules/@esbuild/.linux-x64-1tLKEg15/bin'
+npm warn cleanup     }
+npm warn cleanup   ]
+npm warn cleanup ]
+
+added 1 package, removed 26 packages, and changed 1 package in 17s
+exit=0
