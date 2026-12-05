@@ -50,11 +50,19 @@ export function release(s, cfg = CONFIG) {
   s.events.push('release');
 }
 
+/**
+ * 跳跃被“蹬丝跳起”消费掉时的标记：跳跃缓冲为负表示“这一下已经用掉了”，
+ * 等按键松开才允许再次起跳，免得同一次按下在蹬丝跳起之后又补一个普通起跳
+ * （设计 §3：挂着丝时空格是蹬丝跳起，不是地面起跳）。
+ */
+const JUMP_CONSUMED = -1;
+
 /** 蹬丝跳起：断丝并加向上的速度，不乘 releaseBoost。 */
 export function jumpOff(s, cfg = CONFIG) {
   if (!s.rope) return;
   s.rope = null;
   s.vel[1] += cfg.jumpOffUp;
+  s.jumpBuffer = JUMP_CONSUMED;
   s.events.push('jumpoff');
 }
 
@@ -142,20 +150,23 @@ function ropeConstraint(s, n0, reeling, cfg, dt) {
   v[2] = rz + vr * n1z;
 }
 
-/** 推进一步。input: { dir, jump, swing, reel, anchor }。 */
+/**
+ * 推进一步。input: { dir, jump, swing, reel, anchor }。
+ * 步骤顺序按设计 §4.2：水平输入与起跳 → 重力、阻力与限速 → 丝线（出丝/放手/蹬丝跳起）→
+ * 收丝与摆荡加力 → 积分 → 丝线约束 → 碰撞。
+ */
 export function stepPlayer(s, input, world, cfg = CONFIG, dt = cfg.dt) {
   const pos = s.pos;
   const vel = s.vel;
   const wasGrounded = s.grounded;
 
-  // 计时器
-  s.jumpBuffer = input.jump ? cfg.jumpBuffer : Math.max(0, s.jumpBuffer - dt);
+  // 计时器：跳跃缓冲按下填满、松开衰减；被蹬丝跳起消费掉时保持锁定，等按键松开才解锁
+  if (s.jumpBuffer < 0) {
+    if (!input.jump) s.jumpBuffer = 0;
+  } else {
+    s.jumpBuffer = input.jump ? cfg.jumpBuffer : Math.max(0, s.jumpBuffer - dt);
+  }
   s.airTime = s.grounded ? 0 : s.airTime + dt;
-
-  // 出丝、放手、蹬丝跳起
-  if (input.swing && !s.rope && input.anchor) attach(s, input.anchor, cfg);
-  else if (!input.swing && s.rope) release(s, cfg);
-  if (input.jump && s.rope) jumpOff(s, cfg);
 
   // 水平输入
   const dir = input.dir;
@@ -206,6 +217,12 @@ export function stepPlayer(s, input, world, cfg = CONFIG, dt = cfg.dt) {
     vel[1] *= k;
     vel[2] *= k;
   }
+
+  // 出丝、放手、蹬丝跳起（设计 §4.2 第 5 步：放在重力、阻力与限速之后，
+  // 松手的加速不会被限速削掉；起跳在第 2 步，丝还在时不会同时给一次地面起跳）
+  if (input.swing && !s.rope && input.anchor) attach(s, input.anchor, cfg);
+  else if (!input.swing && s.rope) release(s, cfg);
+  if (input.jump && s.rope) jumpOff(s, cfg);
 
   // 丝线：收丝、摆荡加力
   let reeling = false;

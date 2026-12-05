@@ -185,3 +185,40 @@ test('按住左键出丝，松开即放手', () => {
   assert.equal(s.rope, null);
   assert.ok(s.events.includes('release'));
 });
+
+test('蹬丝跳起：按一次空格只出 jumpoff，不会随后补一个普通起跳', () => {
+  const s = createPlayer();
+  respawn(s, [0, 0, 0]);
+  s.grounded = true;
+  attach(s, sky(10, 1.5, 0));
+  s.events.length = 0;
+  // 按一次空格：设计 §3 规定挂着丝时空格是“蹬丝跳起”，不再额外给一次地面起跳
+  stepPlayer(s, { ...hold(), jump: true }, empty, CONFIG, dt);
+  const vy = s.vel[1];
+  assert.equal(s.rope, null, 'rope cut by jumpoff');
+  assert.ok(Math.abs(vy - (CONFIG.jumpOffUp - CONFIG.gravity * CONFIG.dt)) < 1e-9, 'vy=' + vy);
+  // 这一下跳跃已被消费，之后不能再从缓冲里补一个 jump
+  run(s, hold(), empty, 0.3);
+  assert.equal(s.events.filter((e) => e === 'jumpoff').length, 1, JSON.stringify(s.events));
+  assert.equal(s.events.filter((e) => e === 'jump').length, 0, JSON.stringify(s.events));
+});
+
+test('松手加速不被限速削掉：高空高速松手后速度乘 releaseBoost', () => {
+  const s = createPlayer();
+  respawn(s, [30, 160, 0]);
+  attach(s, sky(0, 200, 0));
+  s.vel = [58, 0, 0]; // 摆荡速度高于 maxSpeed / releaseBoost = 60 / 1.12
+  s.events.length = 0;
+  const k = 1 - CONFIG.airDrag * CONFIG.dt; // 松手之前空气阻力先作用
+  const before = Math.hypot(s.vel[0], s.vel[1], s.vel[2]);
+  stepPlayer(s, { ...idle(), swing: false }, empty, CONFIG, dt);
+  assert.equal(s.rope, null);
+  assert.ok(s.events.includes('release'));
+  // 松手：v ×= releaseBoost、vy += releaseUp；松手在限速之后，加速不该被削掉
+  const wantVx = before * k * CONFIG.releaseBoost;
+  const wantVy = (0 - CONFIG.gravity * CONFIG.dt) * k * CONFIG.releaseBoost + CONFIG.releaseUp;
+  assert.ok(Math.abs(s.vel[0] - wantVx) < 1e-9, 'vx=' + s.vel[0] + ' want=' + wantVx);
+  assert.ok(Math.abs(s.vel[1] - wantVy) < 1e-9, 'vy=' + s.vel[1] + ' want=' + wantVy);
+  const after = Math.hypot(s.vel[0], s.vel[1], s.vel[2]);
+  assert.ok(after > CONFIG.maxSpeed, 'speed after=' + after);
+});
