@@ -41,7 +41,7 @@ OSM 建筑轮廓拉伸成的低多边形城市（13,388 栋建筑 + 黄浦江水
 
 ```bash
 python3 -m pip install --target .pydeps osmium playwright numpy pillow  # 默认索引不通时加 -i https://mirrors.aliyun.com/pypi/simple/
-python3 -m playwright install chromium
+PYTHONPATH=.pydeps python3 -m playwright install chromium
 PYTHONPATH=.pydeps python3 tools/extract_osm.py
 python3 tools/build_city.py
 npm install
