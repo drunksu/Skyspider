@@ -97,6 +97,10 @@ document.addEventListener('pointerlockchange', () => {
 // —— 实时循环 ——
 let last = performance.now();
 let acc = 0;
+// 跳跃按下状态锁存：input.read() 读后即清，若这一帧结束时累加器还不足一整步
+// （高刷新率 >120 Hz 时经常发生），循环一次都不跑，这次按键就被彻底丢掉。
+// 所以把“按下了”记在这里，等真的有子步跑起来时再消费。
+let pendingJump = false;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
@@ -106,13 +110,15 @@ function frame(now) {
       respawn(player, spawn);
       player.lastSafe = spawn.slice();
     }
+    if (inp.jump) pendingJump = true;
     cam.look(inp.dyaw, inp.dpitch);
     refreshCandidate();
     const dir = cam.moveDir(inp.moveX, inp.moveZ);
     acc += dt;
     let n = 0;
     while (acc >= cfg.dt && n < cfg.maxSubsteps) {
-      stepPlayer(player, { dir, jump: inp.jump && n === 0, swing: inp.swing, reel: inp.reel, anchor: candidate }, world, cfg, cfg.dt);
+      stepPlayer(player, { dir, jump: pendingJump && n === 0, swing: inp.swing, reel: inp.reel, anchor: candidate }, world, cfg, cfg.dt);
+      if (n === 0) pendingJump = false;
       acc -= cfg.dt;
       n++;
     }

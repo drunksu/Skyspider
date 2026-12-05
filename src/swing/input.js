@@ -43,7 +43,7 @@ export function createInput(dom) {
         reel: st.reel || !!k('ShiftLeft') || !!k('ShiftRight'),
         jump: st.jumpQueued,
         respawn: st.respawnQueued,
-        dyaw: -st.dx * cfg.mouseSens + (k('ArrowRight') - k('ArrowLeft')) * cfg.keyTurnRate * dt,
+        dyaw: -st.dx * cfg.mouseSens + (k('ArrowLeft') - k('ArrowRight')) * cfg.keyTurnRate * dt,
         dpitch: -st.dy * cfg.mouseSens + (k('ArrowUp') - k('ArrowDown')) * cfg.keyTurnRate * dt
       };
       st.jumpQueued = false;
