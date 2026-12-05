@@ -2,15 +2,25 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>上海市中心城市模型</title>
+<title>Skyspider · 上海荡丝</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-  #hud { position: fixed; left: 12px; top: 10px; color: #fff; font: 13px/1.5 system-ui, sans-serif; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  #hud, #help { position: fixed; left: 12px; color: #fff; font: 13px/1.5 system-ui, sans-serif; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  #hud { top: 10px; }
+  #help { bottom: 10px; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 2px #000; pointer-events: none; }
+  #anchor { position: fixed; display: none; width: 18px; height: 18px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 3px #000; pointer-events: none; }
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10,16,22,.55); color: #fff; font: 18px/1.8 system-ui, sans-serif; text-align: center; cursor: pointer; }
+  #overlay small { font-size: 13px; opacity: .85; }
 </style>
 </head>
 <body>
 <div id="hud"></div>
+<div id="help"></div>
+<div id="cross"></div>
+<div id="anchor"></div>
+<div id="overlay">点击画面开始<br><small>WASD 跑动 · 空格 跳 · 左键 出丝摆荡 · 右键/Shift 收丝 · R 复位</small></div>
 <script src="city.js"></script>
-<script src="viewer.bundle.js"></script>
+<script src="game.bundle.js"></script>
 </body>
 </html>

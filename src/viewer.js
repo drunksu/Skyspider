@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCityGeometry, buildWaterGeometry } from './city-geometry.js';
+import { createScene } from './scene.js';
 
 const city = window.CITY;
 const params = new URLSearchParams(location.search);
@@ -8,54 +8,11 @@ const num3 = (key, fallback) => {
   return v.length === 3 && v.every((n) => Number.isFinite(n)) ? v : fallback;
 };
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has('cam') });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
-
-const SKY = 0xa9c1dc;
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 2500, 14000);
-
-const camera = new THREE.PerspectiveCamera(
-  Number(params.get('fov')) || 60,
-  window.innerWidth / window.innerHeight,
-  2,
-  40000
-);
-
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f45, 1.1));
-const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
-sun.position.set(-0.5, 1, 0.35);
-scene.add(sun);
-
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(80000, 80000),
-  new THREE.MeshLambertMaterial({ color: 0x2b3136 })
-);
-ground.rotation.x = -Math.PI / 2;
-scene.add(ground);
-
-const cg = buildCityGeometry(city);
-const geo = new THREE.BufferGeometry();
-geo.setAttribute('position', new THREE.BufferAttribute(cg.positions, 3));
-geo.setAttribute('color', new THREE.BufferAttribute(cg.colors, 3));
-geo.setIndex(new THREE.BufferAttribute(cg.indices, 1));
-scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
-
-const wg = buildWaterGeometry(city);
-if (wg.indices.length) {
-  const wgeo = new THREE.BufferGeometry();
-  wgeo.setAttribute('position', new THREE.BufferAttribute(wg.positions, 3));
-  wgeo.setIndex(new THREE.BufferAttribute(wg.indices, 1));
-  scene.add(new THREE.Mesh(wgeo, new THREE.MeshLambertMaterial({
-    color: 0x2f5f86,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2
-  })));
-}
+const { renderer, scene, camera, stats } = createScene(city, {
+  fov: Number(params.get('fov')) || 60,
+  near: 2,
+  preserveDrawingBuffer: params.has('cam')
+});
 
 // —— 飞行相机 ——
 const state = { yaw: 0, pitch: 0, keys: new Set(), speed: 300 };
@@ -72,7 +29,7 @@ function setPose(cam, look) {
 setPose(num3('cam', [-600, 400, 900]), num3('look', [800, 150, -100]));
 
 const hud = document.getElementById('hud');
-hud.textContent = '建筑 ' + cg.stats.buildings + ' 栋 · 三角形 ' + cg.stats.triangles
+hud.textContent = '建筑 ' + stats.buildings + ' 栋 · 三角形 ' + stats.triangles
   + ' · WASD 移动 / Q E 升降 / Shift 加速 / 拖动鼠标转向';
 
 let dragging = false;
@@ -95,11 +52,6 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('keydown', (e) => state.keys.add(e.code));
 window.addEventListener('keyup', (e) => state.keys.delete(e.code));
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
 
 const clock = new THREE.Clock();
 const fwd = new THREE.Vector3();
@@ -122,7 +74,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-window.__stats = { ...cg.stats, waterTriangles: wg.indices.length / 3 };
+window.__stats = stats;
 renderer.render(scene, camera);
 window.__ready = true;
 requestAnimationFrame(frame);

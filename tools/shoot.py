@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用无头 Chromium 打开 dist/index.html，按机位截图并记录统计与控制台错误。"""
+"""用无头 Chromium 打开 dist/viewer.html，按机位截图并记录统计与控制台错误。"""
 import json
 import os
 import sys
@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = 'file://' + os.path.join(ROOT, 'dist', 'index.html')
+PAGE = 'file://' + os.path.join(ROOT, 'dist', 'viewer.html')
 OUT = os.path.join(ROOT, 'screenshots')
 SHOTS = [
     ('lujiazui', (480, 150, 150), (1700, 330, -80)),
