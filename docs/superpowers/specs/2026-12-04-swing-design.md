@@ -76,14 +76,17 @@
 - **手动收丝**：`L = max(ropeMinLen, L − reelSpeed × dt)`；期间不做自动收丝。
 - **摆荡加力**：丝线绷紧（`dist ≥ L − 0.01`）且有方向输入时，`v += tangent(dir) × swingAccel × dt`，`tangent(dir)` 是 `dir` 去掉径向分量后的单位向量。
 - **约束**（位置积分之后）：
-  - `d = hand − anchor`，`dist = |d|`，`n = d / dist`。
-  - 若 `dist > L`：`pos −= n × (dist − L)`；`vr = v · n`；手动收丝时 `vrNew = min(vr, −reelSpeed)`，否则 `vrNew = min(vr, 0)`；`v += (vrNew − vr) × n`。
+  - 记积分前手部的径向方向 `n0`，积分后手部到挂点的方向 `n1` 与距离 `dist`。`dist < L − 1e-6` 视为松弛，不做约束。
+  - 在 `n0` 上分解速度：`vr0 = v · n0`，切向部分 `vt = v − vr0 × n0`。径向速度改成 `vrNew`：手动收丝时 `min(vr0, −reelSpeed)`，否则 `min(vr0, 0)`（只去外向，不去内向）。
+  - 位置：`rad = L + min(vrNew, 0) × dt`（手动收丝时 `rad = L`），`hand = anchor + n1 × rad`。
+  - 速度：把 `vt` 投到 `n1` 的切平面并保持模长，再加 `vrNew × n1`。
+  - 说明：直接“投影回球面并去掉径向速度”每步会损失能量，单摆 5 个来回漂移超过 10%；上面的做法保持切向速度大小，等价于角度坐标下的辛欧拉，能量波动约 1%。
 - **松手**（左键松开）：断丝，`v ×= releaseBoost`，`vy += releaseUp`。
 - **蹬丝跳起**（挂着丝时按空格）：断丝，`vy += jumpOffUp`，不乘 releaseBoost。
 
 ## 5. 挂点
 
-每帧调用一次 `findAnchor(world, hand, aim, vel)`，`aim` 是相机视线方向（单位向量）。返回 `{ point, kind, id }`，`kind` 取 `aim`、`edge`、`sky`；找不到返回 `null`。HUD 在挂点的屏幕投影处画一个标记，已挂着丝时不显示。
+每帧调用一次 `findAnchor(world, hand, aim, vel)`，`aim` 是相机视线方向（单位向量）。返回 `{ point, kind, id }`，`kind` 取 `aim`、`edge`、`sky`；前两步都没有时返回 `sky`，所以总能挂上。HUD 在挂点的屏幕投影处画一个标记，已挂着丝时不显示。
 
 参数（也在 `config.js` 里）：
 
@@ -130,7 +133,7 @@
 - 算出圆心到轮廓边界的最近点，以及圆心是否在轮廓内。
 - **上顶**：脚底在 `[h − stepUp, h]` 内，且圆心在轮廓内或离边界 ≤ radius。
   - 圆心在轮廓内：`pos.y = h`，`vy = max(vy, 0)`，`grounded = true`。
-  - 圆心在轮廓外：把圆心从最近点朝该楼轮廓重心方向推入 0.15 m，`pos.y = h`，`vy = 0`，`grounded = true`（跨上楼顶）。
+  - 圆心在轮廓外，且速度指向楼内（`vel · (圆心 − 最近点) < 0`）：把圆心从最近点朝该楼轮廓重心方向推入 0.15 m，`pos.y = h`，`vy = 0`，`grounded = true`（跨上楼顶）。向外走时不跨，避免从楼顶边缘走下来又被拉回去。
 - **撞墙**：脚底低于 `h − stepUp`，且圆心在轮廓内或离边界 < radius。推出方向 `n`：圆心在轮廓外时取“最近点 → 圆心”，圆心在轮廓内时取“圆心 → 最近点”；把圆心移到最近点沿 `n` 外 radius 处。去掉速度在 `n` 上的负分量（`v −= min(0, v · n) × n`），保留贴墙滑动。
 - **地面**：`pos.y ≤ 0` 时 `pos.y = 0`，`vy = max(vy, 0)`，`grounded = true`。
 
@@ -188,7 +191,7 @@ src/
     math.js                 数组向量小工具
     collision.js            buildWorld / resolve / castRay / segmentClear / surfaceBelow / inWater
     anchor.js               findAnchor
-    physics.js              createPlayer / stepPlayer / attach / detach
+    physics.js              createPlayer / stepPlayer / attach / release / jumpOff / respawn
     input.js                键鼠与指针锁定
     camera.js               追尾相机
     player-model.js         角色网格与姿态
@@ -212,7 +215,7 @@ tools/
 
 - 碰撞：点在楼内判断；60 m/s 正撞 10 m 厚的楼不穿模；楼顶站立与从边缘走下；跨上楼顶；`castRay` 命中墙面与屋顶；`segmentClear` 被楼挡住。
 - 挂点：三种来源各自命中；高出不足 4 m 的候选被拒；被楼挡住的候选被跳过；孤立位置得到 `sky`。
-- 物理：无输入单摆 5 个来回总能量漂移 < 2%；地面起荡自动收丝后最低脚高 ≥ 1.5 m；松手加速；地面跑速与跳跃高度；落地断丝；落水复位。
+- 物理：无输入单摆 5 个来回能量波动 < 2%（关掉空气阻力）；地面起荡自动收丝后最低脚高 ≥ 1.5 m；松手加速；地面跑速与跳跃高度；落地断丝；落水复位。
 
 ### 9.2 机器人路线（`tools/swing_bot.mjs`）
 
@@ -227,7 +230,7 @@ tools/
 ### 9.3 无头浏览器（`tests/test_game.py`）
 
 - `dist/index.html` 加载无控制台报错，`window.__ready` 为真，HUD 存在。
-- 用 `window.__game` 脚本化：出丝 → 摆荡 1.5 s → 松手；断言位置变化超过 20 m，且状态从有丝变为无丝；截图存到 `screenshots/swing_*.png`。
+- 用 `window.__game` 脚本化：出丝 → 摆荡约 2 s → 松手；断言位置变化超过 20 m，且状态从有丝变为无丝；截图存到 `screenshots/swing_*.png`。
 
 ### 9.4 验收标准
 
