@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCity, box } from './helpers/load-city.js';
 import { CONFIG } from '../src/swing/config.js';
-import { buildWorld, buildingAt, resolve } from '../src/swing/collision.js';
+import { buildWorld, buildingAt, pointInRing, resolve } from '../src/swing/collision.js';
 
 const world = buildWorld(makeCity([box(20, 0, 10, 0, 10)])); // #0：x ∈ [0,10]，z ∈ [-10,0]，高 20
 const dt = CONFIG.dt;
@@ -101,4 +101,19 @@ test('两栋互相重叠的楼：resolve 后角色不会被留在楼里', () => 
   pos[0] += 0.5;
   resolve(w3, pos, vel);
   assert.equal(buildingAt(w3, pos[0], pos[2], pos[1]), -1);
+});
+
+test('凹形楼：重心在轮廓外时，跨上台阶后角色站在楼顶上', () => {
+  // L 形楼：x ∈ [0,10] 且 north ∈ [0,10] 减去 x ∈ [4,10] 且 north ∈ [4,10] 的缺口
+  // 顶点平均的重心在 (4.67, north 4.67)，正好落在缺口里（轮廓外）
+  const lShape = [20, 0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10];
+  const w4 = buildWorld(makeCity([lShape]));
+  const k = 0;
+  // 缺口那条边（z = -4）外侧：脚离楼顶 0.5 m，正朝楼里走
+  const pos = [7, 19.5, -4.4], vel = [0, 0, 5];
+  const grounded = resolve(w4, pos, vel);
+  assert.equal(grounded, true);
+  assert.equal(pos[1], 20);
+  assert.ok(pointInRing(w4.rings[k], pos[0], pos[2]), '角色没落在楼顶轮廓内');
+  assert.equal(buildingAt(w4, pos[0], pos[2], pos[1] - 0.1), k);
 });

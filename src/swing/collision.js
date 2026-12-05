@@ -395,14 +395,31 @@ export function resolve(world, pos, vel, cfg = CONFIG) {
           if (vel[1] < 0) vel[1] = 0;
           grounded = true;
         } else if (q.d <= r && vel[0] * (pos[0] - q.x) + vel[2] * (pos[2] - q.z) < 0) {
+          // 候选落点 A：朝楼的重心方向推 0.15 m（重心是顶点平均，凹形楼里会落到轮廓外）
           const cx = world.centroid[2 * k] - q.x;
           const cz = world.centroid[2 * k + 1] - q.z;
           const cl = Math.hypot(cx, cz) || 1;
-          pos[0] = q.x + (cx / cl) * 0.15;
-          pos[2] = q.z + (cz / cl) * 0.15;
-          pos[1] = h;
-          vel[1] = 0;
-          grounded = true;
+          const ax = q.x + (cx / cl) * 0.15;
+          const az = q.z + (cz / cl) * 0.15;
+          // 候选落点 B：朝最近边的内法线推 0.15 m，落在轮廓内才算跨上楼顶
+          const bx = q.x - q.nx * world.orient[k] * 0.15;
+          const bz = q.z - q.nz * world.orient[k] * 0.15;
+          let lx = null;
+          let lz = null;
+          if (pointInRing(ring, ax, az)) {
+            lx = ax;
+            lz = az;
+          } else if (pointInRing(ring, bx, bz)) {
+            lx = bx;
+            lz = bz;
+          }
+          if (lx !== null) {
+            pos[0] = lx;
+            pos[2] = lz;
+            pos[1] = h;
+            vel[1] = 0;
+            grounded = true;
+          }
         }
         continue;
       }
