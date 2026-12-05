@@ -1,0 +1,240 @@
+import { CONFIG } from './config.js';
+
+/** [x, n, x, n, ...] → [x, z, ...]（z = -n），去掉重复的收尾顶点。 */
+function toXZ(flat) {
+  let m = flat.length / 2;
+  if (m > 1 && flat[0] === flat[2 * (m - 1)] && flat[1] === flat[2 * (m - 1) + 1]) m -= 1;
+  const out = new Float32Array(m * 2);
+  for (let i = 0; i < m; i++) {
+    out[2 * i] = flat[2 * i];
+    out[2 * i + 1] = -flat[2 * i + 1];
+  }
+  return out;
+}
+
+function ringBBox(r) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < r.length; i += 2) {
+    if (r[i] < x0) x0 = r[i];
+    if (r[i] > x1) x1 = r[i];
+    if (r[i + 1] < z0) z0 = r[i + 1];
+    if (r[i + 1] > z1) z1 = r[i + 1];
+  }
+  return [x0, x1, z0, z1];
+}
+
+/** 点是否在环内（奇偶规则）。 */
+export function pointInRing(r, x, z) {
+  let inside = false;
+  const n = r.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = r[2 * i], zi = r[2 * i + 1];
+    const xj = r[2 * j], zj = r[2 * j + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** 把城市数据整理成碰撞世界：楼高、轮廓、外接矩形、网格索引、水域。 */
+export function buildWorld(city, cfg = CONFIG) {
+  const cell = cfg.cell;
+  const n = city.buildings.length;
+  const heights = new Float32Array(n);
+  const rings = new Array(n);
+  const bbox = new Float32Array(n * 4);
+  const centroid = new Float32Array(n * 2);
+  const orient = new Int8Array(n);
+  let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
+  for (let k = 0; k < n; k++) {
+    const b = city.buildings[k];
+    heights[k] = b[0];
+    const r = toXZ(b.slice(1));
+    rings[k] = r;
+    const bb = ringBBox(r);
+    bbox.set(bb, k * 4);
+    if (bb[0] < X0) X0 = bb[0];
+    if (bb[1] > X1) X1 = bb[1];
+    if (bb[2] < Z0) Z0 = bb[2];
+    if (bb[3] > Z1) Z1 = bb[3];
+    const m = r.length / 2;
+    let sx = 0, sz = 0, area = 0;
+    for (let i = 0, j = m - 1; i < m; j = i++) {
+      sx += r[2 * i];
+      sz += r[2 * i + 1];
+      area += r[2 * j] * r[2 * i + 1] - r[2 * i] * r[2 * j + 1];
+    }
+    centroid[2 * k] = sx / m;
+    centroid[2 * k + 1] = sz / m;
+    orient[k] = area >= 0 ? 1 : -1;
+  }
+  const x0 = Math.floor((X0 - cfg.margin) / cell) * cell;
+  const z0 = Math.floor((Z0 - cfg.margin) / cell) * cell;
+  const nx = Math.ceil((X1 + cfg.margin - x0) / cell);
+  const nz = Math.ceil((Z1 + cfg.margin - z0) / cell);
+  const cells = new Array(nx * nz);
+  for (let k = 0; k < n; k++) {
+    const cx0 = Math.max(0, Math.floor((bbox[4 * k] - x0) / cell));
+    const cx1 = Math.min(nx - 1, Math.floor((bbox[4 * k + 1] - x0) / cell));
+    const cz0 = Math.max(0, Math.floor((bbox[4 * k + 2] - z0) / cell));
+    const cz1 = Math.min(nz - 1, Math.floor((bbox[4 * k + 3] - z0) / cell));
+    for (let cz = cz0; cz <= cz1; cz++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const i = cz * nx + cx;
+        if (!cells[i]) cells[i] = [];
+        cells[i].push(k);
+      }
+    }
+  }
+  const water = [];
+  for (const area of city.water || []) {
+    for (const outer of area.o) {
+      const o = toXZ(outer);
+      if (o.length < 6) continue;
+      const holes = (area.i || []).map(toXZ).filter((r) => r.length >= 6);
+      water.push({ o, holes, bbox: ringBBox(o) });
+    }
+  }
+  return {
+    cell, x0, z0, nx, nz, cells, heights, rings, bbox, centroid, orient, water,
+    waterLevel: cfg.waterLevel,
+    stamp: new Uint32Array(n),
+    stampId: 0
+  };
+}
+
+/** (x, z) 周围 radius 米内可能相交的楼编号（去重）。 */
+export function queryIds(world, x, z, radius) {
+  const out = [];
+  const id = ++world.stampId;
+  const cx0 = Math.max(0, Math.floor((x - radius - world.x0) / world.cell));
+  const cx1 = Math.min(world.nx - 1, Math.floor((x + radius - world.x0) / world.cell));
+  const cz0 = Math.max(0, Math.floor((z - radius - world.z0) / world.cell));
+  const cz1 = Math.min(world.nz - 1, Math.floor((z + radius - world.z0) / world.cell));
+  for (let cz = cz0; cz <= cz1; cz++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const list = world.cells[cz * world.nx + cx];
+      if (!list) continue;
+      for (const k of list) {
+        if (world.stamp[k] !== id) {
+          world.stamp[k] = id;
+          out.push(k);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** 点在楼内（轮廓内且 y 低于楼顶）时返回楼编号，否则 -1。 */
+export function buildingAt(world, x, z, y) {
+  const cx = Math.floor((x - world.x0) / world.cell);
+  const cz = Math.floor((z - world.z0) / world.cell);
+  if (cx < 0 || cz < 0 || cx >= world.nx || cz >= world.nz) return -1;
+  const list = world.cells[cz * world.nx + cx];
+  if (!list) return -1;
+  for (const k of list) {
+    if (y >= world.heights[k]) continue;
+    const b = 4 * k;
+    if (x < world.bbox[b] || x > world.bbox[b + 1] || z < world.bbox[b + 2] || z > world.bbox[b + 3]) continue;
+    if (pointInRing(world.rings[k], x, z)) return k;
+  }
+  return -1;
+}
+
+/** 射线在 t 处的点是否落在楼里。buildingAt 的参数顺序是 (x, z, y)。 */
+function rayHit(world, o, d, t) {
+  return buildingAt(world, o[0] + d[0] * t, o[2] + d[2] * t, o[1] + d[1] * t) >= 0;
+}
+
+/** 射线与楼体的第一个交点：步进加二分。d 必须是单位向量。 */
+export function castRay(world, o, d, maxDist, step = 2) {
+  let prev = 0;
+  for (let t = step; t <= maxDist + 1e-9; t += step) {
+    if (rayHit(world, o, d, t)) {
+      let lo = prev, hi = t;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        if (rayHit(world, o, d, mid)) hi = mid;
+        else lo = mid;
+      }
+      const th = (lo + hi) / 2;
+      return {
+        t: th,
+        point: [o[0] + d[0] * th, o[1] + d[1] * th, o[2] + d[2] * th],
+        id: buildingAt(world, o[0] + d[0] * hi, o[2] + d[2] * hi, o[1] + d[1] * hi)
+      };
+    }
+    prev = t;
+  }
+  return null;
+}
+
+/** a 到 b 的线段是否不穿楼；离终点 ignoreNear 米内的采样点不计。 */
+export function segmentClear(world, a, b, step = 2, ignoreNear = 1.5) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  const L = Math.hypot(dx, dy, dz);
+  if (L < 1e-6) return true;
+  const ux = dx / L, uy = dy / L, uz = dz / L;
+  for (let t = step; t < L - ignoreNear; t += step) {
+    if (buildingAt(world, a[0] + ux * t, a[2] + uz * t, a[1] + uy * t) >= 0) return false;
+  }
+  return true;
+}
+
+/** 正下方最高的表面：楼顶或地面 0。 */
+export function surfaceBelow(world, x, z, y) {
+  const cx = Math.floor((x - world.x0) / world.cell);
+  const cz = Math.floor((z - world.z0) / world.cell);
+  if (cx < 0 || cz < 0 || cx >= world.nx || cz >= world.nz) return 0;
+  const list = world.cells[cz * world.nx + cx];
+  let best = 0;
+  if (list) {
+    for (const k of list) {
+      const h = world.heights[k];
+      if (h <= y + 1e-6 && h > best && pointInRing(world.rings[k], x, z)) best = h;
+    }
+  }
+  return best;
+}
+
+/** 点是否在水域内（外环内且不在孔内）。 */
+export function inWater(world, x, z) {
+  for (const w of world.water) {
+    if (x < w.bbox[0] || x > w.bbox[1] || z < w.bbox[2] || z > w.bbox[3]) continue;
+    if (!pointInRing(w.o, x, z)) continue;
+    let inHole = false;
+    for (const h of w.holes) {
+      if (pointInRing(h, x, z)) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return true;
+  }
+  return false;
+}
+
+/** 出生点：陆家嘴离 (1700, north 80) 最近、楼高 120–220 m 的楼顶；找不到就用 (1500, 0, 0)。 */
+export function findSpawn(world) {
+  const tx = 1700, tz = -80;
+  let best = -1, bestD = Infinity;
+  for (let k = 0; k < world.heights.length; k++) {
+    const h = world.heights[k];
+    if (h < 120 || h > 220) continue;
+    const d = Math.hypot(world.centroid[2 * k] - tx, world.centroid[2 * k + 1] - tz);
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  }
+  if (best < 0) return [1500, 0, 0];
+  const r = world.rings[best];
+  let x = world.centroid[2 * best];
+  let z = world.centroid[2 * best + 1];
+  if (!pointInRing(r, x, z)) {
+    const d = Math.hypot(x - r[0], z - r[1]) || 1;
+    x = r[0] + ((x - r[0]) / d) * 1;
+    z = r[1] + ((z - r[1]) / d) * 1;
+  }
+  return [x, world.heights[best], z];
+}
