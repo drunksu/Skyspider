@@ -18,6 +18,18 @@ const world = buildWorld(makeCity(
   [{ o: [[100, 100, 120, 100, 120, 120, 100, 120]], i: [[105, 105, 110, 105, 110, 110, 105, 110]] }]
 ));
 
+/** 源数据 (x, north) 空间的鞋带和符号：+1 逆时针，−1 顺时针。 */
+function sourceSign(building) {
+  const flat = building.slice(1);
+  let m = flat.length / 2;
+  if (m > 1 && flat[0] === flat[2 * (m - 1)] && flat[1] === flat[2 * (m - 1) + 1]) m -= 1;
+  let area = 0;
+  for (let i = 0, j = m - 1; i < m; j = i++) {
+    area += flat[2 * j] * flat[2 * i + 1] - flat[2 * i] * flat[2 * j + 1];
+  }
+  return area >= 0 ? 1 : -1;
+}
+
 test('buildingAt：轮廓内且低于楼顶才算在楼里', () => {
   assert.equal(buildingAt(world, 5, -5, 19.9), 0);
   assert.equal(buildingAt(world, 5, -5, 20), -1);
@@ -77,4 +89,29 @@ test('空城市：buildWorld 不抛错，查询返回空', () => {
   assert.deepEqual(queryIds(w, 0, 0, 50), []);
   assert.equal(surfaceBelow(w, 0, 0, 10), 0);
   assert.equal(inWater(w, 0, 0), false);
+});
+
+
+test('orient：+1 表示 x-z 空间逆时针，且与源数据环绕方向相反', () => {
+  // 同一座方楼的两种绕法。源数据用 (x, north)，north = -z，
+  // 所以写进源数据后，世界 (x, z) 里的绕法跟源里的绕法正好相反。
+  const ccwSrc = [20, 0, 0, 10, 0, 10, -10, 0, -10];
+  const cwSrc = [20, 0, 0, 0, -10, 10, -10, 10, 0];
+  const ccw = buildWorld(makeCity([ccwSrc]));
+  const cw = buildWorld(makeCity([cwSrc]));
+
+  // 世界 (x, z) 空间里逆时针 → +1，顺时针 → −1。
+  assert.equal(ccw.orient[0], 1);
+  assert.equal(cw.orient[0], -1);
+
+  // orient 是源 (x, north) 空间环绕方向的相反数。
+  assert.equal(ccw.orient[0], -sourceSign(ccwSrc));
+  assert.equal(cw.orient[0], -sourceSign(cwSrc));
+
+  // 真实城市里同样成立（源数据绕法本身是混的）。
+  const city = loadCity();
+  const w = buildWorld(city);
+  for (let k = 0; k < city.buildings.length; k++) {
+    assert.equal(w.orient[k], -sourceSign(city.buildings[k]), 'building ' + k);
+  }
 });

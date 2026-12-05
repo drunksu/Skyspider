@@ -43,6 +43,20 @@ export function buildWorld(city, cfg = CONFIG) {
   const rings = new Array(n);
   const bbox = new Float32Array(n * 4);
   const centroid = new Float32Array(n * 2);
+  /**
+   * 每栋楼的有向面积符号：+1 表示轮廓在世界的 (x, z) 空间里逆时针，−1 表示顺时针。
+   *
+   * 判据是 toXZ 之后轮廓的鞋带和 Σ (x_j·z_i − x_i·z_j)（j 取 i 的前一个顶点）：
+   * 和 ≥ 0 记 +1，否则记 −1；把 z 当作第二根轴看，+1 就是逆时针。
+   *
+   * 轮廓存的是 z = −north，相当于对源数据做了一次镜像，所以这个符号是
+   * 源数据 city.buildings 在 (x, north) 空间里环绕方向的相反数
+   * （源数据本身的绕法并不统一，city-geometry.js 只为渲染几何做了归一化）。
+   *
+   * 用法：按「逆时针轮廓」算出的外法向 q，乘以 orient[k] 才是该楼真正的外法向：
+   *   nx = q.nx * world.orient[k];
+   *   nz = q.nz * world.orient[k];
+   */
   const orient = new Int8Array(n);
   let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
   for (let k = 0; k < n; k++) {
@@ -65,7 +79,7 @@ export function buildWorld(city, cfg = CONFIG) {
     }
     centroid[2 * k] = sx / m;
     centroid[2 * k + 1] = sz / m;
-    orient[k] = area >= 0 ? 1 : -1;
+    orient[k] = area >= 0 ? 1 : -1; // area 是 (x, z) 空间的鞋带和，约定见上面 orient 的说明
   }
   if (n === 0) {
     // 没有楼时把边界收敛到原点，否则 X0/X1 是 ±Infinity，网格尺寸会变成非有限数。
