@@ -256,3 +256,87 @@ export function findSpawn(world) {
   }
   return [x, world.heights[best], z];
 }
+
+/** 环上离 (x, z) 最近的点，以及最近边的外法线（按逆时针环算）。 */
+function closestOnRing(r, x, z) {
+  const n = r.length / 2;
+  let best = Infinity, bx = 0, bz = 0, bnx = 1, bnz = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const ax = r[2 * j], az = r[2 * j + 1];
+    const ex = r[2 * i] - ax, ez = r[2 * i + 1] - az;
+    const l2 = ex * ex + ez * ez;
+    let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + ex * t, pz = az + ez * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) {
+      best = d;
+      bx = px;
+      bz = pz;
+      const l = Math.sqrt(l2) || 1;
+      bnx = ez / l;
+      bnz = -ex / l;
+    }
+  }
+  return { x: bx, z: bz, d: best, nx: bnx, nz: bnz };
+}
+
+/**
+ * 角色（脚底 pos、水平圆半径 cfg.radius）与楼体、地面的碰撞。
+ * 就地修改 pos 与 vel，返回是否有支撑（站在地面或楼顶）。
+ */
+export function resolve(world, pos, vel, cfg = CONFIG) {
+  const r = cfg.radius;
+  let grounded = false;
+  if (pos[1] <= 0) {
+    pos[1] = 0;
+    if (vel[1] < 0) vel[1] = 0;
+    grounded = true;
+  }
+  for (const k of queryIds(world, pos[0], pos[2], r)) {
+    const h = world.heights[k];
+    if (pos[1] >= h) continue;
+    const b = 4 * k;
+    if (pos[0] < world.bbox[b] - r || pos[0] > world.bbox[b + 1] + r) continue;
+    if (pos[2] < world.bbox[b + 2] - r || pos[2] > world.bbox[b + 3] + r) continue;
+    const ring = world.rings[k];
+    const q = closestOnRing(ring, pos[0], pos[2]);
+    const inside = pointInRing(ring, pos[0], pos[2]);
+    if (pos[1] >= h - cfg.stepUp) {
+      if (inside) {
+        pos[1] = h;
+        if (vel[1] < 0) vel[1] = 0;
+        grounded = true;
+      } else if (q.d <= r && vel[0] * (pos[0] - q.x) + vel[2] * (pos[2] - q.z) < 0) {
+        const cx = world.centroid[2 * k] - q.x;
+        const cz = world.centroid[2 * k + 1] - q.z;
+        const cl = Math.hypot(cx, cz) || 1;
+        pos[0] = q.x + (cx / cl) * 0.15;
+        pos[2] = q.z + (cz / cl) * 0.15;
+        pos[1] = h;
+        vel[1] = 0;
+        grounded = true;
+      }
+      continue;
+    }
+    if (!inside && q.d >= r) continue;
+    let nx, nz;
+    if (q.d > 1e-6) {
+      const s = inside ? -1 : 1;
+      nx = (s * (pos[0] - q.x)) / q.d;
+      nz = (s * (pos[2] - q.z)) / q.d;
+    } else {
+      nx = q.nx * world.orient[k];
+      nz = q.nz * world.orient[k];
+    }
+    const push = inside ? q.d + r : r - q.d;
+    pos[0] += nx * push;
+    pos[2] += nz * push;
+    const vn = vel[0] * nx + vel[2] * nz;
+    if (vn < 0) {
+      vel[0] -= vn * nx;
+      vel[2] -= vn * nz;
+    }
+  }
+  return grounded;
+}
