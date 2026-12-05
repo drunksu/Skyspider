@@ -13,7 +13,7 @@ OSM 建筑轮廓拉伸成的低多边形城市（13,388 栋建筑 + 黄浦江水
 |---|---|
 | 鼠标 | 转视角（点击画面锁定鼠标，Esc 释放；方向键也能转） |
 | W/A/S/D | 跑动；空中微调；摆荡时加力 |
-| 空格 | 跳；挂着丝时蹬丝跳起 |
+| 空格 | 跳；挂着丝时蹬丝跳起（断丝并加向上的速度，断丝后松开左键之前不再出丝） |
 | 鼠标左键（按住） | 出丝并摆荡，松开放手 |
 | 鼠标右键或 Shift（按住） | 收丝 |
 | R | 回到出生点 |
@@ -34,8 +34,14 @@ OSM 建筑轮廓拉伸成的低多边形城市（13,388 栋建筑 + 黄浦江水
 
 ## 重新生成
 
+`data/shanghai.osm.pbf`（原始 OSM 提取包，未纳入 git）需要自己下载：
+<https://download.openstreetmap.fr/extracts/asia/china/shanghai-latest.osm.pbf>
+（目录页 <https://download.openstreetmap.fr/extracts/asia/china/>），下载后放到 `data/shanghai.osm.pbf`。
+仓库里用的是 2026-12-03 快照，md5 `ba05f8991afd141eaaea4cb3e9105269`。
+
 ```bash
-python3 -m pip install --target .pydeps osmium  # 默认索引不通时加 -i https://mirrors.aliyun.com/pypi/simple/
+python3 -m pip install --target .pydeps osmium playwright numpy pillow  # 默认索引不通时加 -i https://mirrors.aliyun.com/pypi/simple/
+python3 -m playwright install chromium
 PYTHONPATH=.pydeps python3 tools/extract_osm.py
 python3 tools/build_city.py
 npm install
@@ -45,6 +51,7 @@ npm run build
 ## 测试
 
 ```bash
+npm install
 PYTHONPATH=.pydeps python3 -m unittest discover -s tests -v
 npm test
 ```
@@ -78,3 +85,4 @@ npm test
 ## 数据来源
 
 建筑与水域数据来自 OpenStreetMap（openstreetmap.fr 上海提取包，2026-12-03 快照），按 ODbL 许可使用。
+提取包下载地址：<https://download.openstreetmap.fr/extracts/asia/china/shanghai-latest.osm.pbf>（目录页 <https://download.openstreetmap.fr/extracts/asia/china/>），下载后放到 `data/shanghai.osm.pbf`。
