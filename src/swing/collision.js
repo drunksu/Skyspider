@@ -452,5 +452,8 @@ export function resolve(world, pos, vel, cfg = CONFIG) {
   }
   // 返回前再复核一次，保证角色不在任何楼里
   if (buildingAt(world, pos[0], pos[2], pos[1]) >= 0) escapeBuildings(world, pos, vel, r);
+  // 最后复核支撑：报 grounded 时脚下得有楼顶。
+  // 跨上矮楼楼顶后，隔壁高楼的墙可能把角色推出楼顶轮廓，这时不能还报 grounded。
+  if (grounded && pos[1] > 0 && buildingAt(world, pos[0], pos[2], pos[1] - 0.01) < 0) grounded = false;
   return grounded;
 }

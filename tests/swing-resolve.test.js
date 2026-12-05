@@ -103,6 +103,16 @@ test('两栋互相重叠的楼：resolve 后角色不会被留在楼里', () => 
   assert.equal(buildingAt(w3, pos[0], pos[2], pos[1]), -1);
 });
 
+test('矮楼旁边的高墙把角色推出楼顶：不能还报 grounded', () => {
+  // #0 矮楼 h=10，x ∈ [0,10]；#1 高楼 h=15，x ∈ [0.3,10]（轮廓落在矮楼里面）
+  // 跨上矮楼楼顶后，高楼的墙会把角色往矮楼外面推
+  const w5 = buildWorld(makeCity([box(10, 0, 10, 0, 10), box(15, 0.3, 10, 0, 10)]));
+  const pos = [-0.2, 9.5, -5], vel = [5, 0, 0];
+  const grounded = resolve(w5, pos, vel);
+  assert.equal(grounded, false, '被推出楼顶后不该还报 grounded');
+  assert.equal(buildingAt(w5, pos[0], pos[2], pos[1]), -1);
+});
+
 test('凹形楼：重心在轮廓外时，跨上台阶后角色站在楼顶上', () => {
   // L 形楼：x ∈ [0,10] 且 north ∈ [0,10] 减去 x ∈ [4,10] 且 north ∈ [4,10] 的缺口
   // 顶点平均的重心在 (4.67, north 4.67)，正好落在缺口里（轮廓外）
