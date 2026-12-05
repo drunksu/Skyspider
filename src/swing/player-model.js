@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { surfaceBelow } from './collision.js';
 
+/** 手臂长度（米）：手尖 = 肩点 + 手臂绕 X 旋转后的末端。 */
+const ARM = 0.62;
+/** 肩高（米）：举起时手尖到 0.88 + 0.62·|cos 2.9| ≈ 1.48 m，正好接上 cfg.handHeight 的丝线。 */
+const SHOULDER = 0.88;
+/** 举起手臂的俯仰角（弧度）。 */
+const REACH = 2.9;
+
 /** 低多边形小人：长方体躯干、头、四肢，青绿色身体加橙色围巾。脚底为原点，面朝 -z。 */
 export function createPlayerModel(world, cfg) {
   const group = new THREE.Group();
@@ -20,8 +27,8 @@ export function createPlayerModel(world, cfg) {
   torso.add(part(0.3, 0.3, 0.3, limb, 0, 0.82, 0));
   const arm = (x) => {
     const g = new THREE.Group();
-    g.position.set(x, 0.58, 0);
-    g.add(part(0.14, 0.62, 0.14, limb, 0, -0.31, 0));
+    g.position.set(x, SHOULDER, 0);
+    g.add(part(0.14, ARM, 0.14, limb, 0, -ARM / 2, 0));
     return g;
   };
   const leg = (x) => {
@@ -45,6 +52,9 @@ export function createPlayerModel(world, cfg) {
 
   let heading = 0;
   let phase = 0;
+  /** 举起那只手的尖端世界坐标，丝线从这里出发（设计 §2：丝线系在手部）。 */
+  const hand = [0, 0, 0];
+  const handVec = new THREE.Vector3();
   const turn = (a) => {
     while (a > Math.PI) a -= 2 * Math.PI;
     while (a < -Math.PI) a += 2 * Math.PI;
@@ -54,15 +64,29 @@ export function createPlayerModel(world, cfg) {
   return {
     group,
     shadow,
+    hand,
     update(player, dt) {
       const v = player.vel;
       const sp = Math.hypot(v[0], v[2]);
       if (sp > 1) heading += turn(Math.atan2(-v[0], -v[2]) - heading) * (1 - Math.exp(-12 * dt));
       group.position.set(player.pos[0], player.pos[1], player.pos[2]);
       group.rotation.y = heading;
+      // 摆荡时举起朝挂点那一侧的手臂（设计 §7.2）。
+      // 角色正前方是 -z，heading 绕 Y 转；角色自己的右手方向的水平投影是
+      // (cos heading, 0, -sin heading)，挂点在这个方向上的投影为正就在右手侧。
+      let raised = armR;
+      let other = armL;
       if (player.rope) {
-        armR.rotation.x = 2.9;
-        armL.rotation.x = 0.5;
+        const a = player.rope.anchor;
+        const side = (a[0] - player.pos[0]) * Math.cos(heading) - (a[2] - player.pos[2]) * Math.sin(heading);
+        if (side < 0) {
+          raised = armL;
+          other = armR;
+        }
+      }
+      if (player.rope) {
+        raised.rotation.x = REACH;
+        other.rotation.x = 0.5;
         legL.rotation.x = -0.5;
         legR.rotation.x = -0.2;
         group.rotation.x = -Math.min(0.6, sp / 50);
@@ -81,6 +105,13 @@ export function createPlayerModel(world, cfg) {
         legR.rotation.x = -0.2;
         group.rotation.x = 0;
       }
+      // 手尖世界坐标：肩点 + 手臂绕 X 转过的末端，再按身体的朝向与前倾变换。
+      group.updateMatrixWorld(true);
+      handVec.set(0, -ARM, 0);
+      raised.localToWorld(handVec);
+      hand[0] = handVec.x;
+      hand[1] = handVec.y;
+      hand[2] = handVec.z;
       const y = surfaceBelow(world, player.pos[0], player.pos[2], player.pos[1] + 0.5);
       const gap = player.pos[1] - y;
       shadow.visible = gap < 60;

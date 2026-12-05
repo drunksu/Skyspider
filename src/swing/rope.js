@@ -33,16 +33,26 @@ export function createRope() {
     core.material.resolution.set(window.innerWidth, window.innerHeight);
   });
   const pts = new Float32Array(N * 3);
+  /** 丝线这一帧的起点（手的世界坐标），供调试接口核对。 */
+  const start = [0, 0, 0];
 
   return {
     group,
-    update(player, cfg) {
+    start,
+    /**
+     * hand 是手的世界坐标；不给就退回物理的手部位置 pos + handHeight。
+     * 丝线系在手部（设计 §2），所以有模型时用模型给的手尖位置。
+     */
+    update(player, cfg, hand) {
       const r = player.rope;
       outline.visible = core.visible = dot.visible = !!r;
       if (!r) return;
-      const hx = player.pos[0];
-      const hy = player.pos[1] + cfg.handHeight;
-      const hz = player.pos[2];
+      const hx = hand ? hand[0] : player.pos[0];
+      const hy = hand ? hand[1] : player.pos[1] + cfg.handHeight;
+      const hz = hand ? hand[2] : player.pos[2];
+      start[0] = hx;
+      start[1] = hy;
+      start[2] = hz;
       const a = r.anchor;
       const dist = Math.hypot(a[0] - hx, a[1] - hy, a[2] - hz);
       const sag = Math.min(Math.max((r.length - dist) * 0.6, 0), 0.3 * r.length);

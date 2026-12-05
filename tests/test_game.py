@@ -78,23 +78,46 @@ class GameTest(unittest.TestCase):
         self.page.evaluate('window.__game.teleport(1200, 50, 200)')
         self.page.evaluate('window.__game.advance(1.2, { swing: true, dir: [-1, 0, 0] })')
         d = self.page.evaluate('window.__game.debug()')
+        pos = self.page.evaluate('window.__game.snapshot().pos')
         self.assertTrue(d['model'])
         self.assertTrue(d['rope'])
         self.assertTrue(d['shadow'])
         self.assertGreater(d['ropeDist'], 20)
+        # 丝线系在手部（设计 §2）：丝线的起点必须就是模型举起那只手的尖端。
+        gap = max(abs(a - b) for a, b in zip(d['hand'], d['ropeStart']))
+        self.assertLess(gap, 1e-6, d)
+        # 那只手确实举起来了：手尖在脚底之上（垂着手时只有 0.26 m）。
+        self.assertGreater(d['hand'][1] - pos[1], 1.0, d)
+        # 反向验证：debug().model 不是常量。把模型挪离角色，这个标志必须变成假。
+        self.page.evaluate('window.__game.model.group.position.x += 5')
+        self.assertFalse(self.page.evaluate('window.__game.debug().model'))
+        self.page.evaluate('window.__game.model.group.position.x -= 5')
+        self.assertTrue(self.page.evaluate('window.__game.debug().model'))
 
     def test_screenshots(self):
         from PIL import Image
+        import numpy as np
         out = os.path.join(ROOT, 'screenshots')
         os.makedirs(out, exist_ok=True)
         sp = self.spawn()
         self.page.evaluate('window.__game.teleport(%f, %f, %f)' % tuple(sp))
         self.page.evaluate('window.__game.advance(0.1, {})')
+        # 截图前关掉开始遮罩：它盖住整个画面（压暗 55%），提示文字正好压在角色头上。
+        self.page.evaluate("document.getElementById('overlay').style.display='none'")
         self.page.screenshot(path=os.path.join(out, 'swing_start.png'))
         self.page.evaluate('window.__game.teleport(1200, 80, 200)')
         self.page.evaluate('window.__game.advance(1.2, { swing: true, dir: [-1, 0, 0] })')
         self.page.screenshot(path=os.path.join(out, 'swing_mid.png'))
         for name in ('swing_start.png', 'swing_mid.png'):
-            img = Image.open(os.path.join(out, name)).convert('L')
+            path = os.path.join(out, name)
+            img = Image.open(path).convert('L')
             lo, hi = img.getextrema()
             self.assertGreater(hi - lo, 40)
+            # 角色真的画在画面上：躯干的青绿（0x1f8a8f）与围巾的橙色（0xff8a3d）
+            # 各有足够多的像素。灯光会压暗这两个颜色，所以按比例放宽。
+            rgb = np.asarray(Image.open(path).convert('RGB')).astype(int)
+            r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+            teal = (r < 30) & (g > r + 30) & (b > r + 30) & (abs(b - g) < 15)
+            orange = (r > b + 25) & (r > 80) & (g < r * 0.75) & (b < r * 0.55)
+            self.assertGreater(int(teal.sum()), 200, name)
+            self.assertGreater(int(orange.sum()), 50, name)

@@ -42,7 +42,7 @@ function refreshCandidate() {
 function present(dt) {
   cam.update(player, dt);
   model.update(player, dt);
-  rope.update(player, cfg);
+  rope.update(player, cfg, model.hand);
   hud.update(player, candidate, camera, !!player.rope);
 }
 
@@ -53,6 +53,7 @@ window.__game = {
   cfg,
   stats,
   spawn,
+  model,   // 角色模型：测试要能把它挪开，验证 debug().model 不是常量
   setAim(yaw, pitch) {
     cam.setAim(yaw, pitch);
   },
@@ -81,11 +82,20 @@ window.__game = {
   },
   debug() {
     const r = player.rope;
+    const g = model.group;
+    // 角色模型：挂在场景里、可见、并且跟着 player.pos 走。
+    // 这三项缺一不可，只有 "模型在场景中" 这一条的话这个值是常量、断言不可能失败。
+    const onPlayer =
+      Math.abs(g.position.x - player.pos[0]) < 1e-6 &&
+      Math.abs(g.position.y - player.pos[1]) < 1e-6 &&
+      Math.abs(g.position.z - player.pos[2]) < 1e-6;
     return {
-      model: model.group.visible,
+      model: g.parent !== null && g.visible && onPlayer,
       shadow: model.shadow.visible,
       rope: rope.group.visible && rope.group.children[0].visible,
-      ropeDist: r ? Math.hypot(r.anchor[0] - player.pos[0], r.anchor[1] - player.pos[1] - cfg.handHeight, r.anchor[2] - player.pos[2]) : 0
+      ropeDist: r ? Math.hypot(r.anchor[0] - player.pos[0], r.anchor[1] - player.pos[1] - cfg.handHeight, r.anchor[2] - player.pos[2]) : 0,
+      hand: model.hand.slice(),
+      ropeStart: rope.start.slice()
     };
   },
   snapshot() {
