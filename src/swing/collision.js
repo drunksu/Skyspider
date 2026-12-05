@@ -67,6 +67,10 @@ export function buildWorld(city, cfg = CONFIG) {
     centroid[2 * k + 1] = sz / m;
     orient[k] = area >= 0 ? 1 : -1;
   }
+  if (n === 0) {
+    // 没有楼时把边界收敛到原点，否则 X0/X1 是 ±Infinity，网格尺寸会变成非有限数。
+    X0 = X1 = Z0 = Z1 = 0;
+  }
   const x0 = Math.floor((X0 - cfg.margin) / cell) * cell;
   const z0 = Math.floor((Z0 - cfg.margin) / cell) * cell;
   const nx = Math.ceil((X1 + cfg.margin - x0) / cell);

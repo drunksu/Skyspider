@@ -67,3 +67,14 @@ test('真实城市：13,388 栋楼，出生点落在陆家嘴楼顶', () => {
   assert.ok(id >= 0);
   assert.equal(w.heights[id], s[1]);
 });
+
+test('空城市：buildWorld 不抛错，查询返回空', () => {
+  let w = null;
+  assert.doesNotThrow(() => {
+    w = buildWorld(makeCity([]));
+  });
+  assert.equal(buildingAt(w, 0, 0, 1), -1);
+  assert.deepEqual(queryIds(w, 0, 0, 50), []);
+  assert.equal(surfaceBelow(w, 0, 0, 10), 0);
+  assert.equal(inWater(w, 0, 0), false);
+});
