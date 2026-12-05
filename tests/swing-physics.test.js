@@ -174,6 +174,49 @@ test('蹬丝跳起：断丝并加向上的速度', () => {
   assert.ok(s.vel[1] > vy2 + CONFIG.jumpOffUp - 1);
 });
 
+test('蹬丝跳起后：按住左键不再出丝（松开左键再按住才重新出丝）', () => {
+  const s = createPlayer();
+  respawn(s, [30, 160, 0]);
+  const anchor = sky(0, 200, 0);
+  // 先挂上丝
+  stepPlayer(s, { ...hold(), anchor }, empty, CONFIG, dt);
+  assert.ok(s.rope, 'rope attached');
+  // 蹬丝跳起：断丝
+  s.events.length = 0;
+  stepPlayer(s, { ...hold(), jump: true, anchor }, empty, CONFIG, dt);
+  assert.equal(s.rope, null, 'rope cut by the kick');
+  assert.ok(s.events.includes('jumpoff'), JSON.stringify(s.events));
+  // 按住左键不放：1 秒（120 步）内丝不能再自动接上，也不能再次蹬丝跳起
+  s.events.length = 0;
+  run(s, { ...hold(), anchor }, empty, 1);
+  assert.equal(s.rope, null, 'rope must stay cut while the left button is held');
+  assert.equal(s.events.filter((e) => e === 'attach').length, 0, JSON.stringify(s.events));
+  assert.equal(s.events.filter((e) => e === 'jumpoff').length, 0, JSON.stringify(s.events));
+  // 松开左键一步（解除一次性锁定），再按住 → 重新出丝
+  stepPlayer(s, { ...idle(), anchor }, empty, CONFIG, dt);
+  stepPlayer(s, { ...hold(), anchor }, empty, CONFIG, dt);
+  assert.ok(s.rope, 'rope attaches again after the button is released and pressed');
+  assert.ok(s.events.includes('attach'), JSON.stringify(s.events));
+});
+
+test('控制优先级：蹬丝跳起 > 松手 > 出丝', () => {
+  const s = createPlayer();
+  respawn(s, [30, 160, 0]);
+  attach(s, sky(0, 200, 0));
+  run(s, hold(), empty, 1);
+  const before = s.vel.slice();
+  s.events.length = 0;
+  // 同一帧：松开左键（swing=false）并按空格 → 蹬丝跳起优先于松手
+  stepPlayer(s, { ...idle(), jump: true }, empty, CONFIG, dt);
+  assert.equal(s.rope, null);
+  assert.ok(s.events.includes('jumpoff'), JSON.stringify(s.events));
+  assert.ok(!s.events.includes('release'), JSON.stringify(s.events));
+  // 蹬丝跳起不加 releaseBoost：vy = (vy - g·dt)·(1 - drag·dt) + jumpOffUp
+  const k = 1 - CONFIG.airDrag * CONFIG.dt;
+  const wantVy = (before[1] - CONFIG.gravity * CONFIG.dt) * k + CONFIG.jumpOffUp;
+  assert.ok(Math.abs(s.vel[1] - wantVy) < 1e-9, 'vy=' + s.vel[1] + ' want=' + wantVy);
+});
+
 test('按住左键出丝，松开即放手', () => {
   const s = createPlayer();
   respawn(s, [30, 160, 0]);
