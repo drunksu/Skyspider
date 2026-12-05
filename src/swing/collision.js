@@ -281,6 +281,91 @@ function closestOnRing(r, x, z) {
   return { x: bx, z: bz, d: best, nx: bnx, nz: bnz };
 }
 
+/** 一次推挤可能把角色推进旁边的楼里，最多迭代这么多趟。 */
+const MAX_PASSES = 3;
+
+/** 射线 (px, pz) + t·(dx, dz) 与轮廓各边的交点参数（t > 0，升序）。 */
+function rayCrossings(ring, px, pz, dx, dz) {
+  const n = ring.length / 2;
+  const out = [];
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const ax = ring[2 * j], az = ring[2 * j + 1];
+    const ex = ring[2 * i] - ax, ez = ring[2 * i + 1] - az;
+    const den = dx * ez - dz * ex;
+    if (den > -1e-12 && den < 1e-12) continue; // 与边平行
+    const wx = ax - px, wz = az - pz;
+    const t = (wx * ez - wz * ex) / den;
+    if (t <= 0) continue;
+    const u = (wx * dz - wz * dx) / den;
+    if (u < 0 || u > 1) continue;
+    out.push(t);
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+
+/**
+ * 角色被楼包住时的脱困。
+ *
+ * 必须按「包住角色的所有楼」的并集来算：只看一栋的话，角色会被推出这栋、
+ * 推进隔壁那栋，两次推挤正好抵消，角色就永远卡在墙里（review 的 bug）。
+ * 做法是挑一个能走出去的方向（各边的外法线，以及指向最近边中点的方向），
+ * 沿它找出最近的、不落在任何楼轮廓内的落点。
+ */
+function escapeBuildings(world, pos, vel, r) {
+  const inside = [];
+  for (const k of queryIds(world, pos[0], pos[2], r)) {
+    if (pos[1] >= world.heights[k]) continue;
+    if (pointInRing(world.rings[k], pos[0], pos[2])) inside.push(k);
+  }
+  if (!inside.length) return;
+  const dirs = [];
+  for (const k of inside) {
+    const ring = world.rings[k];
+    const q = closestOnRing(ring, pos[0], pos[2]);
+    if (q.d > 1e-6) dirs.push([(q.x - pos[0]) / q.d, (q.z - pos[2]) / q.d]);
+    const n = ring.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ax = ring[2 * j], az = ring[2 * j + 1];
+      const ex = ring[2 * i] - ax, ez = ring[2 * i + 1] - az;
+      const l = Math.hypot(ex, ez) || 1;
+      dirs.push([(ez / l) * world.orient[k], (-ex / l) * world.orient[k]]);
+    }
+  }
+  let best = null;
+  let fallback = null;
+  for (const dir of dirs) {
+    const dx = dir[0], dz = dir[1];
+    // 走出包住角色的所有楼要走多远：最近的那个交点先试
+    let tFirst = 0;
+    let tLast = 0;
+    for (const k of inside) {
+      const cs = rayCrossings(world.rings[k], pos[0], pos[2], dx, dz);
+      if (!cs.length) continue;
+      if (cs[0] > tFirst) tFirst = cs[0];
+      if (cs[cs.length - 1] > tLast) tLast = cs[cs.length - 1];
+    }
+    // 先按最近交点脱困（和单独推一栋楼时一样）；落点还在别的楼里才走远一点
+    for (const t of [tFirst, tLast]) {
+      const travel = t + r;
+      const cand = { dx, dz, travel, x: pos[0] + dx * travel, z: pos[2] + dz * travel };
+      if (!fallback || travel < fallback.travel) fallback = cand;
+      if (buildingAt(world, cand.x, cand.z, pos[1]) >= 0) continue; // 落点还在别的楼里
+      if (!best || travel < best.travel) best = cand;
+      break;
+    }
+  }
+  const c = best || fallback;
+  if (!c) return;
+  pos[0] = c.x;
+  pos[2] = c.z;
+  const vn = vel[0] * c.dx + vel[2] * c.dz;
+  if (vn < 0) {
+    vel[0] -= vn * c.dx;
+    vel[2] -= vn * c.dz;
+  }
+}
+
 /**
  * 角色（脚底 pos、水平圆半径 cfg.radius）与楼体、地面的碰撞。
  * 就地修改 pos 与 vel，返回是否有支撑（站在地面或楼顶）。
@@ -293,50 +378,62 @@ export function resolve(world, pos, vel, cfg = CONFIG) {
     if (vel[1] < 0) vel[1] = 0;
     grounded = true;
   }
-  for (const k of queryIds(world, pos[0], pos[2], r)) {
-    const h = world.heights[k];
-    if (pos[1] >= h) continue;
-    const b = 4 * k;
-    if (pos[0] < world.bbox[b] - r || pos[0] > world.bbox[b + 1] + r) continue;
-    if (pos[2] < world.bbox[b + 2] - r || pos[2] > world.bbox[b + 3] + r) continue;
-    const ring = world.rings[k];
-    const q = closestOnRing(ring, pos[0], pos[2]);
-    const inside = pointInRing(ring, pos[0], pos[2]);
-    if (pos[1] >= h - cfg.stepUp) {
-      if (inside) {
-        pos[1] = h;
-        if (vel[1] < 0) vel[1] = 0;
-        grounded = true;
-      } else if (q.d <= r && vel[0] * (pos[0] - q.x) + vel[2] * (pos[2] - q.z) < 0) {
-        const cx = world.centroid[2 * k] - q.x;
-        const cz = world.centroid[2 * k + 1] - q.z;
-        const cl = Math.hypot(cx, cz) || 1;
-        pos[0] = q.x + (cx / cl) * 0.15;
-        pos[2] = q.z + (cz / cl) * 0.15;
-        pos[1] = h;
-        vel[1] = 0;
-        grounded = true;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const x0 = pos[0], z0 = pos[2];
+    for (const k of queryIds(world, pos[0], pos[2], r)) {
+      const h = world.heights[k];
+      if (pos[1] >= h) continue;
+      const b = 4 * k;
+      if (pos[0] < world.bbox[b] - r || pos[0] > world.bbox[b + 1] + r) continue;
+      if (pos[2] < world.bbox[b + 2] - r || pos[2] > world.bbox[b + 3] + r) continue;
+      const ring = world.rings[k];
+      const q = closestOnRing(ring, pos[0], pos[2]);
+      const inside = pointInRing(ring, pos[0], pos[2]);
+      if (pos[1] >= h - cfg.stepUp) {
+        if (inside) {
+          pos[1] = h;
+          if (vel[1] < 0) vel[1] = 0;
+          grounded = true;
+        } else if (q.d <= r && vel[0] * (pos[0] - q.x) + vel[2] * (pos[2] - q.z) < 0) {
+          const cx = world.centroid[2 * k] - q.x;
+          const cz = world.centroid[2 * k + 1] - q.z;
+          const cl = Math.hypot(cx, cz) || 1;
+          pos[0] = q.x + (cx / cl) * 0.15;
+          pos[2] = q.z + (cz / cl) * 0.15;
+          pos[1] = h;
+          vel[1] = 0;
+          grounded = true;
+        }
+        continue;
       }
-      continue;
+      if (!inside && q.d >= r) continue;
+      if (inside) {
+        // 角色在楼里：按所有包住它的楼一起脱困，见 escapeBuildings
+        escapeBuildings(world, pos, vel, r);
+        continue;
+      }
+      let nx, nz;
+      if (q.d > 1e-6) {
+        nx = (pos[0] - q.x) / q.d;
+        nz = (pos[2] - q.z) / q.d;
+      } else {
+        nx = q.nx * world.orient[k];
+        nz = q.nz * world.orient[k];
+      }
+      const push = r - q.d;
+      pos[0] += nx * push;
+      pos[2] += nz * push;
+      const vn = vel[0] * nx + vel[2] * nz;
+      if (vn < 0) {
+        vel[0] -= vn * nx;
+        vel[2] -= vn * nz;
+      }
     }
-    if (!inside && q.d >= r) continue;
-    let nx, nz;
-    if (q.d > 1e-6) {
-      const s = inside ? -1 : 1;
-      nx = (s * (pos[0] - q.x)) / q.d;
-      nz = (s * (pos[2] - q.z)) / q.d;
-    } else {
-      nx = q.nx * world.orient[k];
-      nz = q.nz * world.orient[k];
-    }
-    const push = inside ? q.d + r : r - q.d;
-    pos[0] += nx * push;
-    pos[2] += nz * push;
-    const vn = vel[0] * nx + vel[2] * nz;
-    if (vn < 0) {
-      vel[0] -= vn * nx;
-      vel[2] -= vn * nz;
-    }
+    // 复核：推挤可能把角色推进旁边的楼里，还留在楼里就脱困
+    if (buildingAt(world, pos[0], pos[2], pos[1]) >= 0) escapeBuildings(world, pos, vel, r);
+    if (pos[0] === x0 && pos[2] === z0) break;
   }
+  // 返回前再复核一次，保证角色不在任何楼里
+  if (buildingAt(world, pos[0], pos[2], pos[1]) >= 0) escapeBuildings(world, pos, vel, r);
   return grounded;
 }

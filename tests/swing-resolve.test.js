@@ -75,3 +75,30 @@ test('地面：脚不低于 0，落地为 grounded', () => {
   assert.equal(pos[1], 0);
   assert.equal(vel[1], 0);
 });
+
+test('两栋共墙的楼：resolve 后角色不会被留在楼里', () => {
+  // #0 与 #1 共用 x = 10 这面墙：单独推任何一栋都会把角色推进另一栋体内
+  const w2 = buildWorld(makeCity([box(20, 0, 10, 0, 10), box(20, 10, 20, 0, 10)]));
+  const pos = [9.6, 5, -5], vel = [30, 0, 0];
+  for (let i = 0; i < 30; i++) {
+    pos[0] += vel[0] * dt;
+    pos[2] += vel[2] * dt;
+    resolve(w2, pos, vel);
+    assert.equal(buildingAt(w2, pos[0], pos[2], pos[1]), -1, '第 ' + i + ' 帧还留在楼里');
+  }
+  // 脱困之后还能自由走动
+  pos[2] += 1;
+  resolve(w2, pos, vel);
+  assert.equal(buildingAt(w2, pos[0], pos[2], pos[1]), -1);
+});
+
+test('两栋互相重叠的楼：resolve 后角色不会被留在楼里', () => {
+  // #0 与 #1 在 x ∈ [8, 10] 上重叠，角色被两栋楼同时包住
+  const w3 = buildWorld(makeCity([box(20, 0, 10, 0, 10), box(20, 8, 18, -4, 6)]));
+  const pos = [9, 5, -3], vel = [0, 0, 0];
+  resolve(w3, pos, vel);
+  assert.equal(buildingAt(w3, pos[0], pos[2], pos[1]), -1);
+  pos[0] += 0.5;
+  resolve(w3, pos, vel);
+  assert.equal(buildingAt(w3, pos[0], pos[2], pos[1]), -1);
+});
