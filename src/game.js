@@ -6,6 +6,8 @@ import { createPlayer, respawn, stepPlayer } from './swing/physics.js';
 import { createInput } from './swing/input.js';
 import { createChaseCamera } from './swing/camera.js';
 import { createHud } from './swing/hud.js';
+import { createPlayerModel } from './swing/player-model.js';
+import { createRope } from './swing/rope.js';
 
 const city = window.CITY;
 const cfg = CONFIG;
@@ -22,6 +24,9 @@ player.events.length = 0;
 const input = createInput(renderer.domElement);
 const cam = createChaseCamera(camera, world, cfg);
 const hud = createHud();
+const model = createPlayerModel(world, cfg);
+const rope = createRope();
+scene.add(model.group, model.shadow, rope.group);
 cam.setAim(Math.PI / 2, -0.15); // 初始朝西（外滩方向），略微俯视
 
 let candidate = null;
@@ -36,6 +41,8 @@ function refreshCandidate() {
 
 function present(dt) {
   cam.update(player, dt);
+  model.update(player, dt);
+  rope.update(player, cfg);
   hud.update(player, candidate, camera, !!player.rope);
 }
 
@@ -72,6 +79,15 @@ window.__game = {
     renderer.render(scene, camera);
     return this.snapshot();
   },
+  debug() {
+    const r = player.rope;
+    return {
+      model: model.group.visible,
+      shadow: model.shadow.visible,
+      rope: rope.group.visible && rope.group.children[0].visible,
+      ropeDist: r ? Math.hypot(r.anchor[0] - player.pos[0], r.anchor[1] - player.pos[1] - cfg.handHeight, r.anchor[2] - player.pos[2]) : 0
+    };
+  },
   snapshot() {
     return {
       pos: player.pos.slice(),
@@ -85,13 +101,50 @@ window.__game = {
 };
 
 // —— 指针锁定 ——
+// file:// 下浏览器可能拒绝指针锁定：requestPointerLock() 返回的 promise reject、
+// 同步抛错，或者触发 pointerlockerror 事件。三条失败路径统一走 onLockFail，
+// 把遮罩藏起来——遮罩一直盖在 canvas 上时 canvas 收不到 mousedown，
+// 左键出丝 / 右键收丝都用不了。视角改用方向键兜底（设计 §10）。
 const overlay = document.getElementById('overlay');
+const canvas = renderer.domElement;
+
+function hideOverlay() {
+  overlay.style.display = 'none';
+}
+
+function showOverlay() {
+  overlay.style.display = 'flex';
+}
+
+/** 请求指针锁定。三种失败路径（promise reject / 同步抛错 / pointerlockerror）都交给 onLockFail。 */
+function requestLock() {
+  try {
+    const p = canvas.requestPointerLock();
+    if (p && p.catch) p.catch(onLockFail);
+  } catch (err) {
+    onLockFail();
+  }
+}
+
+/** 锁定失败：藏起遮罩，让 canvas 能收到鼠标事件。 */
+function onLockFail() {
+  hideOverlay();
+}
+
 overlay.addEventListener('click', () => {
-  const p = renderer.domElement.requestPointerLock();
-  if (p && p.catch) p.catch(() => {});
+  requestLock();
 });
+// pointerlockerror 可能派发在 canvas 上也可能派发在 document 上，
+// 用捕获阶段挂在 document 上，两种情况都收得到（onLockFail 幂等，重复触发无害）。
+document.addEventListener('pointerlockerror', onLockFail, true);
 document.addEventListener('pointerlockchange', () => {
-  overlay.style.display = document.pointerLockElement === renderer.domElement ? 'none' : 'flex';
+  if (document.pointerLockElement === canvas) hideOverlay();
+  else showOverlay();
+});
+// 没锁上的时候再点一次画面就重试锁定：Esc 之后 Chrome 会短暂拒绝重新锁定，
+// 隔一会儿再点一次就能锁上。
+canvas.addEventListener('mousedown', () => {
+  if (document.pointerLockElement !== canvas) requestLock();
 });
 
 // —— 实时循环 ——
