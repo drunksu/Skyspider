@@ -35,15 +35,17 @@ OSM 建筑轮廓拉伸成的低多边形城市（13,388 栋建筑 + 黄浦江水
 ## 重新生成
 
 ```bash
-PYTHONPATH=/workspace/.pydeps python3 tools/extract_osm.py
-PYTHONPATH=/workspace/.pydeps python3 tools/build_city.py
+python3 -m pip install --target .pydeps osmium  # 默认索引不通时加 -i https://mirrors.aliyun.com/pypi/simple/
+PYTHONPATH=.pydeps python3 tools/extract_osm.py
+python3 tools/build_city.py
+npm install
 npm run build
 ```
 
 ## 测试
 
 ```bash
-PYTHONPATH=/workspace/.pydeps python3 -m unittest discover -s tests -v
+PYTHONPATH=.pydeps python3 -m unittest discover -s tests -v
 npm test
 ```
 
@@ -56,12 +58,12 @@ npm test
 - **兜底挂点正下方会静止不动**：挂在空中兜底挂点正下方时，摆荡能量耗尽后角色会悬在挂点正下方不动——自动收丝只改位置、不注入速度。松开左键、按 W/A/S/D 加力或用空格蹬丝跳起可以脱离。
 - **手感参数敏感**：当前的 `clearance 2.5`、`autoReelMax 50` 是机器人调出来的，邻近值会让机器人翻车（`autoReelMax 55` → 路线 A 卡住 1 次；`clearance 2.8` → 路线 B 最低脚高 0.12 m；`clearance 2.2` → 路线 A 卡住 71 次）。改任何参数后都要重跑 `node tools/swing_bot.mjs`。
 - **江面和高空没有真实楼体可挂时会用空中兜底挂点**：路线 A 的 84 次出丝里 64 次是兜底，路线 B 的 23 次里 11 次是兜底。这是“真实楼体优先，空中兜底”的设计结果，会明显影响手感。
-- **机器人指标只覆盖摆荡阶段**：首次出丝之前的起跑段不计入最低脚高和触地次数。
+- **最低脚高和触地次数只统计出丝之后**：首次出丝之前的起跑段不计入最低脚高和触地次数。
 - **机器人阈值钉在 `dist/city.js` 上**：重新生成城市数据后机器人可能不达标，需要重新调参。
 
 ## 机器人指标
 
-```
+```json
 {"name":"A","time":164.77500000001447,"dist":3974.8441816134205,"avgSpeed":24.122859545520082,"maxSpeed":68.01042499419103,"minFeet":2.058845357152169,"touches":1,"stuck":0,"swings":84,"kinds":{"aim":6,"edge":14,"sky":64},"realFirst600":0,"swingsFirst600":16,"realRatioA":0,"finished":true}
 {"name":"B","time":32.65833333333212,"dist":1118.767216641736,"avgSpeed":34.25671497754868,"maxSpeed":63.34447142422483,"minFeet":2.505719403505232,"touches":0,"stuck":0,"swings":23,"kinds":{"aim":2,"edge":10,"sky":11},"realFirst600":0,"swingsFirst600":0,"realRatioA":0,"finished":true}
 ```
