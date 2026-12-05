@@ -11,17 +11,19 @@ export function createPlayer() {
     airTime: 0,
     jumpBuffer: 0,
     rope: null,
+    kickLock: false,
     lastSafe: [0, 0, 0],
     safeTimer: 0,
     events: []
   };
 }
 
-/** 把角色放到 pos：速度清零、断丝。 */
+/** 把角色放到 pos：速度清零、断丝、解除蹬丝跳起的一次性锁定。 */
 export function respawn(s, pos) {
   s.pos = pos.slice();
   s.vel = [0, 0, 0];
   s.rope = null;
+  s.kickLock = false;
   s.grounded = false;
   s.airTime = 0;
   s.jumpBuffer = 0;
@@ -57,12 +59,19 @@ export function release(s, cfg = CONFIG) {
  */
 const JUMP_CONSUMED = -1;
 
-/** 蹬丝跳起：断丝并加向上的速度，不乘 releaseBoost。 */
+/**
+ * 蹬丝跳起：断丝并加向上的速度，不乘 releaseBoost。
+ * 同时上一次性锁定（kickLock）：蹬丝跳起之后即使左键还按着也不再出丝，
+ * 直到玩家松开左键（设计 §3/§4.3 的优先级：蹬丝跳起 > 松手 > 出丝）。
+ * 没有这个锁定的话，按住左键时断掉的丝会在下一个子步被重新接上，
+ * 蹬丝跳起与它给的向上速度都被吃掉。
+ */
 export function jumpOff(s, cfg = CONFIG) {
   if (!s.rope) return;
   s.rope = null;
   s.vel[1] += cfg.jumpOffUp;
   s.jumpBuffer = JUMP_CONSUMED;
+  s.kickLock = true;
   s.events.push('jumpoff');
 }
 
@@ -154,6 +163,10 @@ function ropeConstraint(s, n0, reeling, cfg, dt) {
  * 推进一步。input: { dir, jump, swing, reel, anchor }。
  * 步骤顺序按设计 §4.2：水平输入与起跳 → 重力、阻力与限速 → 丝线（出丝/放手/蹬丝跳起）→
  * 收丝与摆荡加力 → 积分 → 丝线约束 → 碰撞。
+ *
+ * input.swing 是电平信号（左键按住的每一帧都为真），input.jump 是按下的那一步为真。
+ * 丝线规则的优先级是蹬丝跳起 > 松手 > 出丝：蹬丝跳起之后丝保持断开，
+ * 直到 input.swing 变回假（左键松开）才允许重新出丝。
  */
 export function stepPlayer(s, input, world, cfg = CONFIG, dt = cfg.dt) {
   const pos = s.pos;
@@ -220,9 +233,14 @@ export function stepPlayer(s, input, world, cfg = CONFIG, dt = cfg.dt) {
 
   // 出丝、放手、蹬丝跳起（设计 §4.2 第 5 步：放在重力、阻力与限速之后，
   // 松手的加速不会被限速削掉；起跳在第 2 步，丝还在时不会同时给一次地面起跳）
-  if (input.swing && !s.rope && input.anchor) attach(s, input.anchor, cfg);
-  else if (!input.swing && s.rope) release(s, cfg);
+  //
+  // 优先级：蹬丝跳起 > 松手 > 出丝（设计 §3/§4.3）。
+  // 蹬丝跳起后有一次性锁定 kickLock：左键还按着也不再出丝，
+  // 松开左键才解锁（上一行解除）。
+  if (!input.swing) s.kickLock = false;
   if (input.jump && s.rope) jumpOff(s, cfg);
+  else if (input.swing && !s.rope && input.anchor && !s.kickLock) attach(s, input.anchor, cfg);
+  else if (!input.swing && s.rope) release(s, cfg);
 
   // 丝线：收丝、摆荡加力
   let reeling = false;
